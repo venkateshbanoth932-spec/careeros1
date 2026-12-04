@@ -1,0 +1,329 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+             get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+               'uid', 'displayName', 'email', 'photoURL', 'educationLevel',
+               'university', 'graduationYear', 'targetRole', 'interests',
+               'skills', 'goals', 'careerReadinessScore', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'displayName', 'email', 'photoURL', 'educationLevel',
+               'university', 'graduationYear', 'targetRole', 'interests',
+               'skills', 'goals', 'careerReadinessScore', 'createdAt', 'updatedAt'
+             ]) &&
+             data.uid is string && data.uid == userId && data.uid == request.auth.uid && isValidId(data.uid) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.photoURL is string && data.photoURL.size() <= 500 &&
+             data.educationLevel is string && data.educationLevel.size() <= 100 &&
+             data.university is string && data.university.size() <= 140 &&
+             data.graduationYear is string && data.graduationYear.size() <= 16 &&
+             data.targetRole is string && data.targetRole.size() <= 100 &&
+             data.interests is list && data.interests.size() <= 15 &&
+             (data.interests.size() == 0 || data.interests[0] is string) &&
+             data.skills is list && data.skills.size() <= 40 &&
+             (data.skills.size() == 0 || data.skills[0] is string) &&
+             data.goals is list && data.goals.size() <= 20 &&
+             (data.goals.size() == 0 || data.goals[0] is map) &&
+             data.careerReadinessScore is number &&
+             data.careerReadinessScore >= 0 && data.careerReadinessScore <= 100 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidRoadmapProgress(data, userId, trackId) {
+      return data.keys().hasAll(['trackId', 'userId', 'completedTopicIds', 'updatedAt']) &&
+             data.keys().hasOnly(['trackId', 'userId', 'completedTopicIds', 'updatedAt']) &&
+             data.trackId is string && data.trackId == trackId && isValidId(data.trackId) && data.trackId.size() <= 64 &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+             data.completedTopicIds is list && data.completedTopicIds.size() <= 120 &&
+             (data.completedTopicIds.size() == 0 || data.completedTopicIds[0] is string) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidAssessmentAttempt(data, userId, attemptId) {
+      return data.keys().hasAll([
+               'id', 'userId', 'category', 'categoryLabel', 'score',
+               'correctCount', 'totalQuestions', 'strongAreas', 'weakAreas',
+               'recommendedSkills', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'category', 'categoryLabel', 'score',
+               'correctCount', 'totalQuestions', 'strongAreas', 'weakAreas',
+               'recommendedSkills', 'createdAt'
+             ]) &&
+             data.id is string && data.id == attemptId && isValidId(data.id) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
+             data.categoryLabel is string && data.categoryLabel.size() >= 1 && data.categoryLabel.size() <= 100 &&
+             data.score is number && data.score >= 0 && data.score <= 100 &&
+             data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 50 &&
+             data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 50 &&
+             data.strongAreas is list && data.strongAreas.size() <= 10 &&
+             (data.strongAreas.size() == 0 || data.strongAreas[0] is string) &&
+             data.weakAreas is list && data.weakAreas.size() <= 10 &&
+             (data.weakAreas.size() == 0 || data.weakAreas[0] is string) &&
+             data.recommendedSkills is list && data.recommendedSkills.size() <= 10 &&
+             (data.recommendedSkills.size() == 0 || data.recommendedSkills[0] is string) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidResumeDocument(data, userId, resumeId) {
+      return data.keys().hasAll([
+               'id', 'userId', 'templateId', 'fullName', 'headline', 'email',
+               'phone', 'location', 'website', 'summary', 'skills',
+               'education', 'experience', 'projects', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'templateId', 'fullName', 'headline', 'email',
+               'phone', 'location', 'website', 'summary', 'skills',
+               'education', 'experience', 'projects', 'updatedAt'
+             ]) &&
+             data.id is string && data.id == resumeId && isValidId(data.id) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+             data.templateId is string && data.templateId in ['executive', 'modern', 'minimal'] &&
+             data.fullName is string && data.fullName.size() <= 100 &&
+             data.headline is string && data.headline.size() <= 160 &&
+             data.email is string && data.email.size() <= 200 &&
+             data.phone is string && data.phone.size() <= 40 &&
+             data.location is string && data.location.size() <= 120 &&
+             data.website is string && data.website.size() <= 240 &&
+             data.summary is string && data.summary.size() <= 1500 &&
+             data.skills is list && data.skills.size() <= 40 &&
+             (data.skills.size() == 0 || data.skills[0] is string) &&
+             data.education is list && data.education.size() <= 10 &&
+             (data.education.size() == 0 || data.education[0] is map) &&
+             data.experience is list && data.experience.size() <= 15 &&
+             (data.experience.size() == 0 || data.experience[0] is map) &&
+             data.projects is list && data.projects.size() <= 15 &&
+             (data.projects.size() == 0 || data.projects[0] is map) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidAdvisorSession(data, userId, sessionId) {
+      return data.keys().hasAll([
+               'id', 'userId', 'title', 'educationContext', 'interestsContext',
+               'messages', 'recommendedPaths', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'title', 'educationContext', 'interestsContext',
+               'messages', 'recommendedPaths', 'updatedAt'
+             ]) &&
+             data.id is string && data.id == sessionId && isValidId(data.id) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.educationContext is string && data.educationContext.size() <= 300 &&
+             data.interestsContext is string && data.interestsContext.size() <= 300 &&
+             data.messages is list && data.messages.size() <= 50 &&
+             (data.messages.size() == 0 || data.messages[0] is map) &&
+             data.recommendedPaths is list && data.recommendedPaths.size() <= 6 &&
+             (data.recommendedPaths.size() == 0 || data.recommendedPaths[0] is map) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSavedItem(data, userId, itemId) {
+      return data.keys().hasAll(['id', 'userId', 'itemType', 'refId', 'title', 'subtitle', 'status', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'userId', 'itemType', 'refId', 'title', 'subtitle', 'status', 'updatedAt']) &&
+             data.id is string && data.id == itemId && isValidId(data.id) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+             data.itemType is string && data.itemType in ['job', 'project'] &&
+             data.refId is string && data.refId.size() >= 1 && data.refId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subtitle is string && data.subtitle.size() <= 160 &&
+             data.status is string && data.status in ['saved', 'applied', 'in_progress', 'completed'] &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidActivityEntry(data, userId, activityId) {
+      return data.keys().hasAll(['id', 'userId', 'type', 'title', 'detail', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'userId', 'type', 'title', 'detail', 'createdAt']) &&
+             data.id is string && data.id == activityId && isValidId(data.id) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+             data.type is string && data.type in ['assessment', 'roadmap', 'resume', 'advisor', 'opportunity', 'project', 'profile'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.detail is string && data.detail.size() <= 260 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidRecentlyViewed(data, userId, oppId) {
+      return data.keys().hasAll(['id', 'userId', 'opportunityId', 'company', 'role', 'verification', 'viewedAt']) &&
+             data.keys().hasOnly(['id', 'userId', 'opportunityId', 'company', 'role', 'verification', 'viewedAt']) &&
+             data.id is string && data.id == oppId && isValidId(data.id) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+             data.opportunityId is string && data.opportunityId.size() >= 1 && data.opportunityId.size() <= 128 &&
+             data.company is string && data.company.size() >= 1 && data.company.size() <= 120 &&
+             data.role is string && data.role.size() >= 1 && data.role.size() <= 160 &&
+             data.verification is string && data.verification in ['verified', 'sample'] &&
+             data.viewedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'photoURL', 'educationLevel', 'university',
+                           'graduationYear', 'targetRole', 'interests', 'skills',
+                           'goals', 'careerReadinessScore', 'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['goals', 'careerReadinessScore', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['skills', 'careerReadinessScore', 'updatedAt'])
+                       );
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /roadmapProgress/{trackId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(trackId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(trackId) && hasParentUser(userId) &&
+                         isValidRoadmapProgress(incoming(), userId, trackId) &&
+                         incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(trackId) && hasParentUser(userId) &&
+                         isValidRoadmapProgress(incoming(), userId, trackId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().trackId == existing().trackId &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['completedTopicIds', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(trackId) && hasParentUser(userId);
+      }
+
+      match /assessments/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(attemptId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(attemptId) && hasParentUser(userId) &&
+                         isValidAssessmentAttempt(incoming(), userId, attemptId) &&
+                         incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(attemptId) && hasParentUser(userId);
+      }
+
+      match /resumes/{resumeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(resumeId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(resumeId) && hasParentUser(userId) &&
+                         isValidResumeDocument(incoming(), userId, resumeId) &&
+                         incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(resumeId) && hasParentUser(userId) &&
+                         isValidResumeDocument(incoming(), userId, resumeId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().id == existing().id &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'templateId', 'fullName', 'headline', 'email', 'phone',
+                           'location', 'website', 'summary', 'skills', 'education',
+                           'experience', 'projects', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(resumeId) && hasParentUser(userId);
+      }
+
+      match /advisorSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && hasParentUser(userId) &&
+                         isValidAdvisorSession(incoming(), userId, sessionId) &&
+                         incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && hasParentUser(userId) &&
+                         isValidAdvisorSession(incoming(), userId, sessionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().id == existing().id &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'educationContext', 'interestsContext',
+                           'messages', 'recommendedPaths', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && hasParentUser(userId);
+      }
+
+      match /savedItems/{itemId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && hasParentUser(userId) &&
+                         isValidSavedItem(incoming(), userId, itemId) &&
+                         incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && hasParentUser(userId) &&
+                         isValidSavedItem(incoming(), userId, itemId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().id == existing().id &&
+                         incoming().itemType == existing().itemType &&
+                         incoming().refId == existing().refId &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'subtitle', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && hasParentUser(userId);
+      }
+
+      match /activities/{activityId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(activityId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(activityId) && hasParentUser(userId) &&
+                         isValidActivityEntry(incoming(), userId, activityId) &&
+                         incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(activityId) && hasParentUser(userId);
+      }
+
+      match /recentlyViewed/{oppId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(oppId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(oppId) && hasParentUser(userId) &&
+                         isValidRecentlyViewed(incoming(), userId, oppId) &&
+                         incoming().viewedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(oppId) && hasParentUser(userId) &&
+                         isValidRecentlyViewed(incoming(), userId, oppId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().id == existing().id &&
+                         incoming().opportunityId == existing().opportunityId &&
+                         incoming().viewedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['company', 'role', 'verification', 'viewedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(oppId) && hasParentUser(userId);
+      }
+    }
+  }
+}

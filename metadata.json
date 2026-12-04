@@ -1,0 +1,8 @@
+{
+  "name": "CareerOS",
+  "description": "AI-powered career development platform helping college students, freshers, and job seekers discover career paths, master skills, build resumes, and land internships and jobs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
